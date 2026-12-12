@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Downhill Is a Weapon — ASCII roguelike</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #0b0f14; color: #e6edf3;
+    font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; }
+  #app { display: flex; gap: 14px; padding: 14px; width: 1280px; height: 800px; margin: 0 auto; }
+  #stage { position: relative; flex: 0 0 842px; }
+  #map { display: grid; grid-template-columns: repeat(24, 35px); grid-template-rows: repeat(15, 44px);
+    background: #0e141c; border: 2px solid #2b3a4a; border-radius: 8px; overflow: hidden; }
+  .tile { display: flex; align-items: center; justify-content: center;
+    font-size: 28px; font-weight: 700; line-height: 1; user-select: none; }
+  .tile.player { background: rgba(255, 228, 94, 0.22); border-radius: 6px; }
+  .tile.foe-adjacent { background: rgba(255, 107, 107, 0.25); border-radius: 6px; }
+  .tile.target { outline: 3px dashed #7fd4e8; outline-offset: -3px; border-radius: 6px; }
+  #footer { margin-top: 10px; font-size: 15px; color: #9fb3c8; text-align: center; }
+  #footer b { color: #ffe45e; }
+  #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(5, 8, 12, 0.72); border-radius: 8px; }
+  #overlay[hidden] { display: none; }
+  .outcome { background: #131c27; border: 2px solid #ffe45e; border-radius: 10px;
+    padding: 26px 34px; text-align: center; font-size: 17px; }
+  .outcome.dead { border-color: #ff6b6b; }
+  .outcome h2 { margin: 0 0 12px; font-size: 30px; }
+  #panel { flex: 0 0 352px; height: 772px; overflow: hidden; background: #101722;
+    border: 2px solid #2b3a4a; border-radius: 8px; padding: 12px 14px; font-size: 14.5px; }
+  #panel h1 { margin: 0 0 4px; font-size: 23px; color: #ffe45e; letter-spacing: 0.2px; }
+  #panel h2 { margin: 0 0 6px; font-size: 15px; color: #9fd8ff; text-transform: uppercase; letter-spacing: 0.6px; }
+  #panel p { margin: 4px 0; line-height: 1.35; }
+  #panel ul { margin: 4px 0; padding-left: 18px; line-height: 1.4; }
+  #panel section { margin-top: 10px; }
+  .meta { color: #9fb3c8; font-size: 13.5px; white-space: nowrap; }
+  .storm { color: #ff7b72; font-weight: 700; }
+  .vitals { font-size: 15px; white-space: nowrap; }
+  .hpbar { display: inline-block; width: 64px; height: 11px; background: #26313f;
+    border: 1px solid #3a4a5f; border-radius: 5px; vertical-align: middle; overflow: hidden; }
+  .hpbar span { display: block; height: 100%; background: #7ee787; }
+  .pips { color: #ffd700; letter-spacing: 2px; }
+  .encounter { border: 2px solid #ff6b6b; border-radius: 8px; padding: 9px 10px; background: #1a141c; }
+  .encounter h2 { color: #ffb3b3; text-transform: none; font-size: 17px; letter-spacing: 0; }
+  .option { display: block; width: 100%; text-align: left; margin: 5px 0; padding: 7px 10px;
+    background: #16202c; color: #e6edf3; border: 1.5px solid #3a4a5f; border-radius: 7px;
+    font: inherit; font-size: 15px; line-height: 1.3; cursor: pointer; }
+  .option:hover:not(:disabled) { border-color: #ffe45e; background: #1d2a3a; }
+  .option b { color: #ffe45e; }
+  .option.unavailable { opacity: 0.55; cursor: default; }
+  .hint { color: #9fb3c8; font-size: 13.5px; }
+  .alert { border: 2px solid #ff7b72; border-radius: 8px; padding: 9px 10px; background: #221418; }
+  .alert.return { border-color: #ffd700; background: #201b10; }
+  .alert h2 { color: #ffb3b3; text-transform: none; font-size: 16.5px; letter-spacing: 0; }
+  .alert.return h2 { color: #ffe45e; }
+  .help { border: 1.5px solid #2b3a4a; border-radius: 8px; padding: 9px 10px; background: #121a25; }
+  .message { color: #ffd700; }
+  .questbox { display: flex; gap: 12px; }
+  .minimap { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 30px); gap: 3px; }
+  .mm-cell { display: flex; align-items: center; justify-content: center; background: #182230;
+    border: 1.5px solid #2b3a4a; border-radius: 5px; font-size: 16px; font-weight: 700; color: #7d8fa3; }
+  .mm-cell small { color: #ff9ff3; font-size: 13px; margin-left: 1px; }
+  .mm-cell.visited { color: #c9d6e3; }
+  .mm-cell.current { background: #ffe45e; color: #141a22; border-color: #ffe45e; }
+  .mm-cell.current small { color: #b03060; }
+  .questtext { flex: 1; }
+  .clue { color: #ffd700; }
+  .gearbox ul { list-style: none; padding-left: 2px; }
+  .gearbox .held { color: #7ee787; }
+  .gearbox .missing { color: #8fa3b8; }
+  .legend { color: #9fb3c8; font-size: 13.5px; line-height: 1.5; }
+  .logbox ul { list-style: none; padding-left: 2px; font-size: 13.5px; color: #c9d6e3; }
+  .logbox li { margin: 3px 0; line-height: 1.3; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="map" aria-label="ASCII map of the current region"></div>
+    <div id="overlay" hidden></div>
+    <p id="footer">Slope is the weapon: <b>strike downhill</b>, brace, or sidestep.
+      Arrows/WASD move · <b>1/2/3</b> options · <b>R</b> new seed</p>
+  </div>
+  <aside id="panel" aria-label="Quest, gear and encounter panel"></aside>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
